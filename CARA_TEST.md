@@ -58,11 +58,19 @@ function api {
   try {
     Invoke-RestMethod -Method $Method -Uri "$API$Path" -Headers $headers -ContentType 'application/json' -Body $Body
   } catch {
-    Write-Host "HTTP $($_.Exception.Response.StatusCode.value__)" -ForegroundColor Yellow
-    if ($_.ErrorDetails.Message) { $_.ErrorDetails.Message | ConvertFrom-Json } else { throw }
+    $c = $_.Exception.Response.StatusCode.value__
+    $e = if ($_.ErrorDetails.Message) { $_.ErrorDetails.Message | ConvertFrom-Json } else { $null }
+    Write-Host "HTTP $c - $($e.error.message)" -ForegroundColor Yellow
+    if ($c -eq 401 -and -not $t) {
+      Write-Host "Belum login. Jalankan: `$TOKEN = (api POST /login @{ username='budi'; password='password123' }).data.token" -ForegroundColor Cyan
+    }
+    if ($e) { $e } else { throw }
   }
 }
 ```
+
+Alasan error sekarang selalu ikut tercetak di baris `HTTP ...`, jadi tetap terbaca
+walaupun kamu menulis `(api ...).data` yang membuang bagian errornya.
 
 Apa yang barusan dipasang:
 
@@ -124,7 +132,7 @@ api POST /register @{ fullname='Test User'; username='tester'; password='passwor
 ```
 
 ```
-HTTP 409
+HTTP 409 - Duplicate value for username
 { "error": { "message": "Duplicate value for username" } }
 ```
 
@@ -135,7 +143,7 @@ api POST /register @{ fullname='Pendek'; username='pendek'; password='123' } | s
 ```
 
 ```
-HTTP 400
+HTTP 400 - password must be at least 8 characters
 { "error": { "message": "password must be at least 8 characters" } }
 ```
 
@@ -146,7 +154,7 @@ api POST /register @{ username='x' } | show
 ```
 
 ```
-HTTP 400
+HTTP 400 - Missing or empty field(s): fullname, username, password
 { "error": { "message": "Missing or empty field(s): fullname, username, password" } }
 ```
 
@@ -157,7 +165,7 @@ api POST /login @{ username='budi'; password='salah' } | show
 ```
 
 ```
-HTTP 401
+HTTP 401 - Invalid username or password
 { "error": { "message": "Invalid username or password" } }
 ```
 
@@ -189,7 +197,7 @@ $TOKEN = $simpan
 ```
 
 ```
-HTTP 401
+HTTP 401 - Missing Bearer token
 { "error": { "message": "Missing Bearer token" } }
 ```
 
@@ -200,7 +208,7 @@ api GET /orders -Token 'ngasal.token.palsu' | show
 ```
 
 ```
-HTTP 401
+HTTP 401 - Invalid or expired token
 { "error": { "message": "Invalid or expired token" } }
 ```
 
@@ -220,6 +228,16 @@ Jalankan dari folder project. Yang tersimpan hash bcrypt, bukan teks asli.
 ---
 
 ## 2. Orders — CRUD milik sendiri
+
+> **Wajib login dulu.** Mulai bagian ini sampai bagian 10 semuanya butuh `$TOKEN` yang
+> diisi di langkah [1.6](#16-login-benar--simpan-token). Kalau muncul `HTTP 401 - Missing
+> Bearer token`, jalankan lagi baris ini:
+>
+> ```powershell
+> $TOKEN = (api POST /login @{ username='budi'; password='password123' }).data.token
+> ```
+>
+> `$TOKEN` hilang setiap kali kamu menempel ulang blok helper atau buka terminal baru.
 
 ### 2.1 List order milik budi
 
@@ -255,7 +273,7 @@ api GET '/orders?status=ngawur' | show
 Yang kedua:
 
 ```
-HTTP 400
+HTTP 400 - status must be one of: created, start, done
 { "error": { "message": "status must be one of: created, start, done" } }
 ```
 
@@ -299,11 +317,11 @@ api POST /orders @{ destination=@{ lat=0; lng=0 } } | show
 ```
 
 ```
-HTTP 400
+HTTP 400 - destination.lat must be a number between -90 and 90
 { "error": { "message": "destination.lat must be a number between -90 and 90" } }
-HTTP 400
+HTTP 400 - destination must be an object {lat, lng}
 { "error": { "message": "destination must be an object {lat, lng}" } }
-HTTP 400
+HTTP 400 - item is required
 { "error": { "message": "item is required" } }
 ```
 
@@ -324,7 +342,7 @@ api PATCH "/orders/$ORDER" @{ status='done' } | show
 ```
 
 ```
-HTTP 400
+HTTP 400 - Use PATCH /orders/:id/status to change the status
 { "error": { "message": "Use PATCH /orders/:id/status to change the status" } }
 ```
 
@@ -337,7 +355,7 @@ api GET "/orders/$ORDER" | show
 
 ```
 { "data": { "message": "Order deleted", "id": "6a76b72dcdec876a93d00525" } }
-HTTP 404
+HTTP 404 - Order not found
 { "error": { "message": "Order not found" } }
 ```
 
@@ -360,20 +378,20 @@ $ORDER = (api POST /orders @{ item='Uji transisi'; destination=@{ lat=-6.229728;
 
 ```
 -- created -> done (lompat)
-HTTP 422
+HTTP 422 - Invalid status transition: "created" -> "done". Allowed from "created": start
 Invalid status transition: "created" -> "done". Allowed from "created": start
 -- created -> start (valid)
 start
 -- start -> created (mundur)
-HTTP 422
+HTTP 422 - Invalid status transition: "start" -> "created". Allowed from "start": done
 Invalid status transition: "start" -> "created". Allowed from "start": done
 -- start -> done (valid)
 done
 -- done -> start (mundur)
-HTTP 422
+HTTP 422 - Invalid status transition: "done" -> "start". Allowed from "done": none
 Invalid status transition: "done" -> "start". Allowed from "done": none
 -- status ngawur
-HTTP 400
+HTTP 400 - status must be one of: created, start, done
 status must be one of: created, start, done
 ```
 
@@ -443,11 +461,11 @@ jadi belum bisa dibilang di dalam atau di luar radius.
 ```
 
 ```
-HTTP 400
+HTTP 400 - truckType must be one of: pickup, box, flatbed, tanker, trailer
 truckType must be one of: pickup, box, flatbed, tanker, trailer
-HTTP 400
+HTTP 400 - policeNumber is required
 policeNumber is required
-HTTP 409
+HTTP 409 - Duplicate value for policeNumber
 Duplicate value for policeNumber
 ```
 
@@ -549,11 +567,11 @@ api PATCH "/trucks/$TRUK" @{ currentOrder=$ORDER } | Out-Null
 ```
 
 ```
-HTTP 400
+HTTP 400 - location.lat must be a number between -90 and 90
 location.lat must be a number between -90 and 90
-HTTP 400
+HTTP 400 - location.lng must be a number between -180 and 180
 location.lng must be a number between -180 and 180
-HTTP 400
+HTTP 400 - location must be an object {lat, lng}
 location must be an object {lat, lng}
 ```
 
@@ -617,7 +635,7 @@ api PATCH "/trucks/$TRUK" @{ currentOrder=$ORDER } | Out-Null
 ```
 
 ```
-HTTP 400
+HTTP 400 - No order to measure against: pass an orderId or link one via currentOrder
 No order to measure against: pass an orderId or link one via currentOrder
 ```
 
@@ -648,15 +666,15 @@ id                       status  item
 6a76b6b8201a9b10566790f8 created Keramik 300 dus
 
 -- siti sentuh milik budi (semua harus 404):
-HTTP 404
+HTTP 404 - Order not found
 Order not found
-HTTP 404
+HTTP 404 - Order not found
 Order not found
-HTTP 404
+HTTP 404 - Order not found
 Order not found
-HTTP 404
+HTTP 404 - Truck not found
 Truck not found
-HTTP 404
+HTTP 404 - Truck not found
 Truck not found
 ```
 
@@ -669,7 +687,7 @@ Siti juga tidak bisa menautkan truknya sendiri ke order milik budi:
 ```
 
 ```
-HTTP 404
+HTTP 404 - Order not found
 Order not found
 ```
 
@@ -700,7 +718,7 @@ sebelum logout B: OK 200
 Logged out
 setelah logout A: OK 200
 setelah logout B:
-HTTP 401
+HTTP 401 - Session has been revoked, please log in again
 Session has been revoked, please log in again
 ```
 
@@ -726,15 +744,15 @@ mencabut sesi miliknya sendiri. Perangkat lain tetap masuk.
 
 ```
 -- current password salah
-HTTP 401
+HTTP 401 - Current password is incorrect
 Current password is incorrect
 -- password baru terlalu pendek
-HTTP 400
+HTTP 400 - newPassword must be at least 8 characters
 newPassword must be at least 8 characters
 -- ganti beneran
 Password updated, other sessions were revoked
 -- login password LAMA:
-HTTP 401
+HTTP 401 - Invalid username or password
 Invalid username or password
 -- login password BARU: OK 200
 -- sesi A masih hidup : OK 200
@@ -782,7 +800,7 @@ tersimpan GeoJSON `[lng, lat]`, sementara API tetap menerima dan mengembalikan `
 ```
 
 ```
-HTTP 404
+HTTP 404 - Route not found: GET /ngawur
 Route not found: GET /ngawur
 ```
 
@@ -822,6 +840,7 @@ Menghapus isi `users`, `orders`, `trucks` lalu memuat ulang data dummy.
 
 | Gejala | Sebab & solusi |
 | --- | --- |
+| `HTTP 401 - Missing Bearer token` | Belum login (langkah 1.6), atau `$TOKEN` hilang karena blok helper ditempel ulang. Jalankan: `$TOKEN = (api POST /login @{ username='budi'; password='password123' }).data.token` |
 | `api : The term 'api' is not recognized` | Blok helper di bagian 0 belum ditempel, atau kamu buka terminal baru. Helper hilang tiap ganti terminal — tempel ulang blok itu. |
 | `pp : The term 'pp' is not recognized` | `pp`/`req` itu helper **Git Bash**, bukan PowerShell. Pakai `api`/`show` dari bagian 0. |
 | `EADDRINUSE :::3000` | Port dipakai aplikasi lain. `$env:PORT='3001'; npm start`, lalu ubah `$API` ke `http://localhost:3001`. |
