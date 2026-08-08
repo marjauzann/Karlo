@@ -47,6 +47,9 @@ Jakarta/Bandung. Both users log in with password **`password123`**:
 
 ### Tests
 
+Panduan uji manual langkah demi langkah (PowerShell dan Git Bash) ada di
+[CARA_TEST.md](CARA_TEST.md). Untuk uji otomatis:
+
 ```bash
 npm test
 ```
